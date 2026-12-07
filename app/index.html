@@ -1,0 +1,960 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prioridade das sessões</title>
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "menu-bar", "notifications"]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap">
+<style>
+/* VOICE work tool, desktop only, dark: an instrument panel that stays quiet until the machine is in trouble
+   IDEA an air traffic control room: load meters on the console, each session a flight strip in one of three bays
+   PICTURE segmented LED meters for CPU and free memory beside the 30-minute trace; the strip bays below
+   COLOUR graphite #121417 / #191c20 / #20242a, paper-white ink #e4e1da, one blue #338ced; amber and red only for meter zones and state
+   TYPE Barlow Semi Condensed (DIN-like, panel lettering) for figures and headings, Barlow for text
+   LAYOUT fixed right sidebar for activity; console row (meters | chart); three bays of strips */
+:root{color-scheme:dark;--bg:#121417;--panel:#191c20;--strip:#20242a;--hover:#262b32;--line:#2b3037;--ink:#e4e1da;--mute:#8d939b;--dim:#2a2f36;--blue:#338ced;--orange:#e76624;--amber:#e0a03a;--red:#e5534b;--green:#3fbf6a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Barlow,"Segoe UI",system-ui,sans-serif;overflow:hidden}
+h1,h2,h3,.num{font-family:"Barlow Semi Condensed",Barlow,sans-serif;font-weight:600;letter-spacing:-.01em;margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 300px;grid-template-rows:minmax(0,1fr);height:100%}
+.main{overflow:auto;padding:18px 22px 26px;display:grid;gap:18px;align-content:start}
+.bar{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.bar h1{font-size:28px;line-height:1.05}
+.bar .since{color:var(--mute);font-size:14px}
+.bar .grow{flex:1}
+.tog{display:inline-flex;align-items:center;gap:10px;height:36px;padding:0 12px 0 8px;border-radius:4px;border:1px solid var(--line);background:var(--panel);font-weight:500}
+.tog i{width:30px;height:16px;border-radius:8px;background:var(--dim);position:relative}
+.tog i::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--mute);transition:transform .15s}
+.tog[aria-checked=true] i{background:color-mix(in srgb,var(--blue) 45%,var(--dim))}
+.tog[aria-checked=true] i::after{transform:translateX(14px);background:var(--ink)}
+.btn{height:36px;padding:0 14px;border-radius:4px;border:1px solid var(--line);background:var(--panel);font-weight:500}
+.btn:hover:not(:disabled),.tog:hover:not(:disabled){background:var(--hover)}
+.btn:disabled,.tog:disabled{opacity:.4;cursor:default}
+.btn:active:not(:disabled){transform:translateY(1px)}
+.note{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 14px;border-left:3px solid var(--blue);background:var(--panel)}
+.note span{flex:1}
+.note button{height:34px;padding:0 14px;border-radius:4px;border:0;background:var(--blue);color:#fff;font-weight:600}
+.console{display:grid;grid-template-columns:minmax(280px,.9fr) minmax(0,1.6fr);background:var(--panel);border:1px solid var(--line);border-radius:6px}
+.meters{padding:16px 18px;border-right:1px solid var(--line);display:grid;gap:16px;align-content:start}
+.m .top{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.m .k{color:var(--mute);font-size:14px}
+.m .num{font-size:44px;line-height:1;font-variant-numeric:tabular-nums}
+.m .w{font-size:13px;color:var(--mute);white-space:nowrap}
+.m .w.bad{color:var(--red)}
+.led{display:grid;grid-template-columns:repeat(24,1fr);gap:3px;height:14px;margin-top:8px}
+.led i{border-radius:1px;background:var(--dim)}
+.next{font-size:14px;color:var(--ink);padding-left:10px;border-left:2px solid var(--line)}
+.next.warning{border-left-color:var(--amber)}
+.next.success{border-left-color:var(--green)}
+.trace{padding:14px 16px 8px}
+.trace .hd{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.trace h2{font-size:17px}
+.lg{display:flex;gap:16px;font-size:13px;color:var(--mute)}
+.lg span::before{content:"";display:inline-block;width:14px;height:0;border-top:2px solid var(--c);margin-right:6px;vertical-align:middle}
+.lg span.dash::before{border-top-style:dashed}
+.fig{position:relative;height:236px;margin-top:6px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig text{font:12px Barlow,sans-serif;fill:var(--mute);paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+.tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:5px 9px;font-size:13px;white-space:nowrap;display:none}
+.bays{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.bay{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 10px 10px;min-height:180px;transition:border-color .12s}
+.bay.over{border-color:var(--blue)}
+.bay h3{font-size:18px;padding:0 4px;display:flex;align-items:baseline;gap:8px}
+.bay h3 em{font-style:normal;font-size:14px;font-weight:500;color:var(--mute)}
+.bay p{margin:0 4px 10px;color:var(--mute);font-size:13px}
+.strips{display:grid;gap:6px}
+.st{position:relative;background:var(--strip);border-radius:3px;padding:9px 10px 10px 14px;cursor:grab}
+.st::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;border-radius:3px 0 0 3px;background:var(--dim)}
+.st.working::before{background:var(--green)}
+.st.needs_input::before{background:var(--amber)}
+.st.paused::before{background:var(--red)}
+.st:hover{background:var(--hover)}
+.st.drag{opacity:.35}
+.st.closed{opacity:.5}
+.st .r1{display:flex;gap:10px;align-items:baseline;font-size:13px;color:var(--mute)}
+.st .r1 b{font-weight:500;color:var(--ink)}
+.st .r1 .nm{margin-left:auto;font-family:"Barlow Semi Condensed",sans-serif;font-weight:500}
+.st h4{margin:3px 0 6px;font-size:15px;font-weight:500;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.st .tags{font-size:13px;color:var(--mute);margin:-2px 0 8px}
+.st .tags:empty{display:none}
+.st .tags .red{color:var(--red)}
+.st .tags .blue{color:var(--blue)}
+.sel{display:grid;grid-template-columns:repeat(3,1fr);background:var(--bg);border-radius:3px;padding:2px;gap:2px}
+.sel button{height:26px;border:0;border-radius:2px;background:transparent;font-size:13px;font-weight:500;color:var(--mute)}
+.sel button:hover{color:var(--ink)}
+.sel button[aria-pressed=true]{background:var(--hover);color:var(--ink);box-shadow:inset 0 -2px 0 var(--blue)}
+.empty{color:var(--mute);font-size:13px;padding:14px 4px;border:1px dashed var(--line);border-radius:3px;text-align:center}
+.side{border-left:1px solid var(--line);background:var(--panel);display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%}
+.side h2{font-size:17px;padding:18px 18px 8px}
+.log{list-style:none;margin:0;padding:0 18px;overflow:auto}
+.log li{display:grid;grid-template-columns:42px minmax(0,1fr);gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.log li:first-child{border-top:0}
+.log time{color:var(--mute);font-variant-numeric:tabular-nums}
+.log .pausa,.log .interrupcao{color:#f0b0aa}
+.foot{border-top:1px solid var(--line);padding:12px 18px 16px;display:grid;gap:10px;font-size:13px;color:var(--mute)}
+.foot .lost{color:var(--red)}
+.foot button{justify-self:start;height:30px;padding:0 10px;border-radius:4px;border:1px solid var(--line);background:transparent;font-size:13px}
+details summary{cursor:pointer;color:var(--ink);font-weight:500}
+details ul{margin:6px 0 0;padding-left:16px;line-height:1.45}
+details li+li{margin-top:4px}
+[hidden]{display:none!important}
+.tabs{display:inline-flex;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:2px;gap:2px}
+.tabs button{height:30px;padding:0 12px;border:0;border-radius:3px;background:transparent;color:var(--mute);font-weight:500}
+.tabs button:hover{color:var(--ink)}
+.tabs button[aria-selected=true]{background:var(--hover);color:var(--ink);box-shadow:inset 0 -2px 0 var(--blue)}
+.vprio{display:grid;gap:18px}
+.main.redeOn{display:flex;flex-direction:column;overflow:hidden}
+.rede{position:relative;flex:1;min-height:0;border:1px solid #23264a;border-radius:6px;overflow:hidden;background:#07080f}
+.rede canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.rede .cap{position:absolute;left:16px;top:12px;pointer-events:none}
+.rede .cap b{display:block;font:600 17px "Barlow Semi Condensed",sans-serif;color:#eef0ff}
+.rede .cap span{font-size:13px;color:#9aa3c7}
+.rede .tip{background:rgba(7,8,15,.92);border-color:#2d3160;color:#eef0ff}
+.side{grid-template-rows:minmax(0,1fr) auto}
+.sb{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0}
+.feed li{grid-template-columns:42px minmax(0,1fr)}
+.feed li span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.feed i{display:inline-block;width:10px;height:2px;border-radius:1px;margin-right:8px;vertical-align:middle}
+.legend{border-top:1px solid var(--line);padding:10px 18px 12px;display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;font-size:13px;color:var(--mute)}
+.legend span{display:flex;align-items:center;gap:8px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.legend i{flex:none;width:14px;height:2px;border-radius:1px}
+.legend em{font-style:normal;color:var(--ink);margin-left:auto;font-variant-numeric:tabular-nums}
+@media(max-width:1000px){body{overflow:auto}.app{grid-template-columns:minmax(0,1fr);height:auto}.side{border-left:0;border-top:1px solid var(--line);height:auto}.log{max-height:320px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="main">
+    <div class="bar">
+      <h1 id="title">Lendo a máquina…</h1><span class="since" id="since"></span><span class="grow"></span>
+      <div class="tabs" role="tablist" aria-label="Vista"><button role="tab" id="tPrio" aria-selected="true">Prioridades</button><button role="tab" id="tRede" aria-selected="false">Rede ao vivo</button></div>
+      <button class="tog" id="auto" role="switch" aria-checked="true"><i></i>Automático</button>
+      <button class="btn" id="resume">Retomar pausadas</button>
+    </div>
+    <div class="note" id="note" hidden><span id="notet"></span><button id="noteb" hidden></button></div>
+    <div class="vprio" id="vPrio">
+    <section class="console">
+      <div class="meters">
+        <div class="m"><div class="top"><span class="k">CPU em uso</span><span class="w" id="cpuw"></span></div><div class="num" id="cpu">…</div><div class="led" id="cpul"></div></div>
+        <div class="m"><div class="top"><span class="k">Memória livre</span><span class="w" id="ramw"></span></div><div class="num" id="ram">…</div><div class="led" id="raml"></div></div>
+        <div class="next" id="next"></div>
+      </div>
+      <div class="trace">
+        <div class="hd"><h2>Últimos 30 minutos</h2><div class="lg"><span style="--c:var(--blue)">CPU</span><span style="--c:var(--orange)">Memória livre</span><span class="dash" style="--c:var(--mute)" id="lgf">Folga</span></div></div>
+        <div class="fig" id="fig"><svg id="chart" role="img" aria-label="CPU e memória livre nos últimos 30 minutos"></svg><div class="tip" id="tip"></div></div>
+      </div>
+    </section>
+    <section class="bays" id="bays"></section>
+    </div>
+    <section class="rede" id="vRede" hidden>
+      <canvas id="net" role="img" aria-label="Rede ao vivo: mensagens entre as sessões, agentes abertos e ferramentas usadas"></canvas>
+      <div class="cap"><b>O que as sessões estão fazendo</b><span id="netsub">Lendo as conversas…</span></div>
+      <div class="tip" id="ntip"></div>
+    </section>
+  </div>
+  <aside class="side">
+    <div class="sb" id="sbPrio"><h2>Atividade</h2><ul class="log" id="log"></ul></div>
+    <div class="sb" id="sbRede" hidden><h2>Ao vivo</h2><ul class="log feed" id="feed"></ul><div class="legend" id="legend"></div></div>
+    <div class="foot">
+      <span id="link">Procurando o mod…</span>
+      <button id="notify" hidden>Avisos do Windows: desligados</button>
+      <details><summary>Como o mod decide</summary><ul id="rules"></ul></details>
+    </div>
+  </aside>
+</div>
+<script>
+{
+const byId = id => document.getElementById(id)
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+const DIR = '~/.claude/prioridade-sessoes-app'
+const MIN = 60000
+const OPTS = { width: 1240, height: 860, minWidth: 980, minHeight: 640, backgroundColor: '#121417' }
+const LEVELS = [['alta', 'Alta', 'Nunca é pausada; ganha agentes na folga'], ['normal', 'Normal', 'Pausada depois das Baixa'], ['baixa', 'Baixa', 'A primeira a pausar']]
+const STATE = { working: 'trabalhando', needs_input: 'espera você', idle: 'parada', starting: 'começando', fechada: 'fechada' }
+let desk = null, live = false, estado = null, mtime = 0, seenLog = 0, notifyOn = false, sampler = null, trayKey = ''
+let samples = [], cmds = [], pend = new Map(), pendAuto = null, lastId = 0
+
+const hhmm = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+const ago = ms => ms < 60000 ? `${Math.max(1, Math.round(ms / 1000))} s` : ms < 3600000 ? `${Math.round(ms / 60000)} min` : `${Math.floor(ms / 3600000)} h ${Math.round((ms % 3600000) / 60000)} min`
+
+// Sample state for the page outside the desktop app, so it never opens empty.
+function sample() {
+  const now = Date.now(), h = []
+  for (let i = 59; i >= 0; i--) { const x = (60 - i) / 60; h.push({ at: now - i * 30000, cpu: Math.round(Math.min(100, 55 + 40 * x + 8 * Math.sin(i / 3))), ram: Math.round(42 - 18 * x + 3 * Math.cos(i / 4)) }) }
+  const s = (id, titulo, nome, est, nivel, extra = {}) => ({ id, titulo, nome, estado: est, nivel, pausa: null, liberadaEm: null, deForaAte: null, ...extra })
+  return {
+    sample: true, escritoEm: now, automatico: true, ultimoComando: 0, erro: null,
+    maquina: { modo: 'carregada', desde: now - 7 * MIN, cpu: h[59].cpu, livre: h[59].ram, leituraEm: now - 9000 },
+    limites: { cpuAlta: 85, livreBaixa: 15, cpuCalma: 60, livreCalma: 30, cpuFolga: 50, extras: 2 },
+    historico: h,
+    sessoes: [
+      s('a', 'Site: nova página inicial', 'site-home', 'working', 'alta', { liberadaEm: now - 40 * MIN }),
+      s('b', 'API: busca mais rápida', 'api-busca', 'working', 'alta'),
+      s('c', 'App: tela de cadastro', 'app-cadastro', 'needs_input', 'normal'),
+      s('d', 'Docs: guia de instalação', 'docs-guia', 'idle', 'normal', { pausa: { pedidaEm: now - 6 * MIN, parouEm: now - 4 * MIN } }),
+      s('e', 'Dados: relatório mensal', 'dados-mes', 'idle', 'normal'),
+      s('f', 'Testes de ponta a ponta', 'testes-e2e', 'working', 'baixa', { pausa: { pedidaEm: now - 1 * MIN, parouEm: null } }),
+    ],
+    fechadas: [],
+    registro: [
+      { em: now - 14 * MIN, texto: 'Site: nova página inicial agora é Alta', tipo: 'ajuste' },
+      { em: now - 6 * MIN, texto: 'Pedi pausa a Docs: guia de instalação (CPU 100%)', tipo: 'pausa' },
+      { em: now - 4 * MIN, texto: 'Docs: guia de instalação parou', tipo: 'pausa' },
+      { em: now - 1 * MIN, texto: 'Pedi pausa a Testes de ponta a ponta (CPU 96%)', tipo: 'pausa' },
+    ],
+    proximo: { texto: 'Esperando Testes de ponta a ponta parar. Se seguir trabalhando, o mod interrompe em 2:00.', tom: 'warning' },
+    diretora: { id: 'dir-mostra', transcript: null },
+  }
+}
+
+const levelOf = r => pend.get(r.id)?.nivel ?? r.nivel
+const autoOn = () => pendAuto?.ligado ?? estado?.automatico ?? true
+
+// A 24-segment meter; lit segments take the colour of the zone they sit in.
+function led(el, v, zone) {
+  const n = v == null ? 0 : Math.round((v / 100) * 24)
+  el.innerHTML = Array.from({ length: 24 }, (_, i) => { const at = ((i + 0.5) / 24) * 100; return `<i style="${i < n ? `background:${zone(at)}` : ''}"></i>` }).join('')
+}
+
+function figures() {
+  const e = estado, L = e.limites, last = samples[samples.length - 1]
+  const fresh = last && Date.now() - last.at < 10000
+  const cpu = fresh ? last.cpu : e.maquina.cpu, ram = fresh ? last.ram : e.maquina.livre
+  byId('cpu').textContent = cpu == null ? '…' : `${cpu}%`
+  byId('ram').textContent = ram == null ? '…' : `${ram}%`
+  const cb = cpu != null && cpu >= L.cpuAlta, rb = ram != null && ram < L.livreBaixa
+  const cw = byId('cpuw'), rw = byId('ramw')
+  cw.textContent = cpu == null ? '' : cb ? `acima de ${L.cpuAlta}%` : cpu < L.cpuFolga ? 'com folga' : 'normal'; cw.className = `w${cb ? ' bad' : ''}`
+  rw.textContent = ram == null ? '' : rb ? `abaixo de ${L.livreBaixa}%` : ram > L.livreCalma ? 'com folga' : 'normal'; rw.className = `w${rb ? ' bad' : ''}`
+  led(byId('cpul'), cpu, at => at >= L.cpuAlta ? 'var(--red)' : at >= L.cpuCalma ? 'var(--amber)' : 'var(--ink)')
+  led(byId('raml'), ram, at => at < L.livreBaixa ? 'var(--red)' : at <= L.livreCalma ? 'var(--amber)' : 'var(--ink)')
+  return { cpu, ram }
+}
+
+function header() {
+  const m = estado.maquina, ses = estado.sessoes
+  byId('title').textContent = m.erro ? 'Sem leitura da máquina' : m.modo === 'carregada' ? 'Máquina carregada' : m.modo === 'folga' ? 'Máquina com folga' : 'Máquina estável'
+  const work = ses.filter(r => r.estado === 'working').length, paused = ses.filter(r => r.pausa).length
+  byId('since').textContent = m.erro ? m.erro : `há ${ago(Date.now() - m.desde)}. ${work} de ${ses.length} sessões trabalhando${paused ? `, ${paused} pausada${paused > 1 ? 's' : ''}` : ''}.`
+  const nx = byId('next'); nx.textContent = estado.proximo?.texto ?? ''; nx.className = `next ${estado.proximo?.tom ?? ''}`
+  const a = byId('auto'); a.setAttribute('aria-checked', String(autoOn())); a.disabled = !!estado.sample
+  byId('resume').disabled = !!estado.sample || !ses.some(r => r.pausa)
+}
+
+function chart() {
+  const s = byId('chart'), W = s.clientWidth, H = s.clientHeight
+  if (!W || !H || !estado) return
+  const now = Date.now(), t0 = now - 30 * MIN, L = estado.limites
+  byId('lgf').textContent = `Folga: CPU abaixo de ${L.cpuFolga}%`
+  const lastMod = estado.historico.length ? estado.historico[estado.historico.length - 1].at : 0
+  const pts = [...estado.historico, ...samples.filter(p => p.at > lastMod)].filter(p => p.at >= t0)
+  const ml = 40, mr = 84, mt = 8, mb = 22, iw = W - ml - mr, ih = H - mt - mb
+  const x = t => ml + ((t - t0) / (30 * MIN)) * iw, y = v => mt + ih - (v / 100) * ih
+  let g = `<defs><pattern id="hz" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line y2="6" stroke="#2b3037" stroke-width="2"/></pattern></defs>`
+  g += `<rect x="${ml}" y="${y(100)}" width="${iw}" height="${y(L.cpuAlta) - y(100)}" fill="url(#hz)"/>`
+  g += `<rect x="${ml}" y="${y(L.livreBaixa)}" width="${iw}" height="${y(0) - y(L.livreBaixa)}" fill="url(#hz)"/>`
+  for (const v of [0, 25, 50, 75, 100]) g += `<line x1="${ml}" x2="${ml + iw}" y1="${y(v)}" y2="${y(v)}" stroke="#23282e"/><text x="${ml - 6}" y="${y(v) + 4}" text-anchor="end">${v}%</text>`
+  g += `<line x1="${ml}" x2="${ml + iw}" y1="${y(L.cpuFolga)}" y2="${y(L.cpuFolga)}" stroke="var(--mute)" stroke-dasharray="3 4" opacity=".55"/>`
+  g += `<text x="${ml + 6}" y="${y(100) + 13}">pausa se a CPU passar de ${L.cpuAlta}%</text><text x="${ml + 6}" y="${y(0) - 5}">pausa se a memória livre cair de ${L.livreBaixa}%</text>`
+  for (const m of [30, 20, 10, 0]) g += `<text x="${x(now - m * MIN)}" y="${H - 5}" text-anchor="${m === 0 ? 'end' : m === 30 ? 'start' : 'middle'}">${m === 0 ? 'agora' : `${m} min atrás`}</text>`
+  const line = (k, c, name) => {
+    const ps = pts.filter(p => p[k] != null); if (!ps.length) return ''
+    const d = ps.map((p, i) => `${i ? 'L' : 'M'}${x(p.at).toFixed(1)},${y(p[k]).toFixed(1)}`).join(''), l = ps[ps.length - 1]
+    return `<path d="${d}" fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round"/><circle cx="${x(l.at)}" cy="${y(l[k])}" r="4" fill="${c}" stroke="var(--panel)" stroke-width="2"/><text x="${x(l.at) + 9}" y="${y(l[k]) + 4}" style="fill:var(--ink)">${name} ${l[k]}%</text>`
+  }
+  g += line('cpu', 'var(--blue)', 'CPU') + line('ram', 'var(--orange)', 'Livre')
+  g += `<line id="xh" y1="${mt}" y2="${mt + ih}" stroke="var(--mute)" opacity="0"/>`
+  s.innerHTML = g
+  s.onpointermove = ev => {
+    const px = ev.clientX - s.getBoundingClientRect().left
+    if (!pts.length || px < ml || px > ml + iw) { s.onpointerleave(); return }
+    const t = t0 + ((px - ml) / iw) * 30 * MIN, p = pts.reduce((a, b) => Math.abs(b.at - t) < Math.abs(a.at - t) ? b : a)
+    const xh = byId('xh'); xh.setAttribute('x1', x(p.at)); xh.setAttribute('x2', x(p.at)); xh.setAttribute('opacity', '.5')
+    const tip = byId('tip'); tip.style.display = 'block'; tip.textContent = `${hhmm(p.at)}: CPU ${p.cpu}%, livre ${p.ram}%`
+    tip.style.left = `${Math.min(W - tip.offsetWidth - 4, Math.max(4, x(p.at) + 10))}px`; tip.style.top = `${mt}px`
+  }
+  s.onpointerleave = () => { byId('tip').style.display = 'none'; byId('xh')?.setAttribute('opacity', '0') }
+}
+const ro = new ResizeObserver(() => chart()); ro.observe(byId('fig'))
+
+function log() {
+  const items = [...estado.registro].reverse()
+  byId('log').innerHTML = items.length ? items.map(l => `<li><time>${hhmm(l.em)}</time><span class="${esc(l.tipo ?? '')}">${esc(l.texto)}</span></li>`).join('') : '<li><span></span><span>Nada aconteceu ainda.</span></li>'
+}
+
+function strip(r, closed) {
+  const now = Date.now(), lv = levelOf(r), tags = []
+  if (pend.has(r.id)) tags.push('<span class="blue">aplicando</span>')
+  if (r.pausa) tags.push(`<span class="red">${r.pausa.parouEm ? `pausada há ${ago(now - r.pausa.parouEm)}` : `pausa pedida há ${ago(now - r.pausa.pedidaEm)}`}</span>`)
+  if (r.liberadaEm && now - r.liberadaEm < 45 * MIN) tags.push(`<span class="blue">${estado.limites.extras} agentes a mais desde ${hhmm(r.liberadaEm)}</span>`)
+  if (r.deForaAte) tags.push(`<span>fora da pausa até ${hhmm(r.deForaAte)}</span>`)
+  const cls = r.pausa ? 'paused' : closed ? 'closed' : esc(r.estado)
+  return `<article class="st ${cls}${closed ? ' closed' : ''}" draggable="${!estado.sample}" data-id="${esc(r.id)}">
+    <div class="r1"><b>${esc(STATE[r.estado] ?? r.estado)}</b><span class="nm">${esc(r.nome ?? '')}</span></div>
+    <h4 title="${esc(r.titulo)}">${esc(r.titulo)}</h4><div class="tags">${tags.join(', ')}</div>
+    <div class="sel" role="group" aria-label="Prioridade de ${esc(r.titulo)}">${LEVELS.map(([k, n]) => `<button data-id="${esc(r.id)}" data-l="${k}" aria-pressed="${lv === k}">${n}</button>`).join('')}</div></article>`
+}
+
+function bays() {
+  const all = [...estado.sessoes.map(r => [r, false]), ...estado.fechadas.map(r => [{ ...r, estado: 'fechada' }, true])]
+  byId('bays').innerHTML = LEVELS.map(([k, n, p]) => {
+    const rs = all.filter(([r]) => levelOf(r) === k)
+    return `<div class="bay" data-l="${k}"><h3>${n} <em>${rs.length}</em></h3><p>${p}</p><div class="strips">${rs.length ? rs.map(([r, c]) => strip(r, c)).join('') : '<div class="empty">Arraste uma sessão para cá</div>'}</div></div>`
+  }).join('')
+}
+
+function footer() {
+  const el = byId('link'), L = estado.limites
+  byId('rules').innerHTML = [
+    `Carregada: CPU em ${L.cpuAlta}% ou mais, ou memória livre abaixo de ${L.livreBaixa}%, por 2 min. O mod pede a uma sessão que não é Alta (Baixa primeiro) que pare num ponto seguro e, 3 min depois, interrompe o turno. Nunca interrompe enquanto existir .git/prioridade.lock no repositório da sessão que dirige.`,
+    `Calma: CPU abaixo de ${L.cpuCalma}% e memória livre acima de ${L.livreCalma}% por 5 min. O mod manda "pode continuar", uma sessão por vez, Normal antes de Baixa.`,
+    `Folga: CPU abaixo de ${L.cpuFolga}% por 3 min e ninguém pausado. As sessões Alta que trabalham podem abrir ${L.extras} agentes a mais, uma vez a cada 45 min.`,
+    'Sem nenhuma prioridade definida, o mod só mede. Uma sessão que você retoma fica fora da pausa por 30 min.',
+    'O mod só roda na sessão escolhida com /prioridade aqui (a que abre as outras); nas demais ele fica parado. /prioridade sair desliga.',
+  ].map(t => `<li>${esc(t)}</li>`).join('')
+  if (estado.sample) { el.className = ''; el.textContent = 'Dados de mostra. Instalado, o app lê o mod ao vivo.'; return }
+  const age = Date.now() - estado.escritoEm, late = [...pend.values()].some(p => Date.now() - p.at > 20000)
+  el.className = age > 90000 || late ? 'lost' : ''
+  el.textContent = age > 90000 ? `Sem sinal do mod há ${ago(age)}. Ele roda na sessão que dirige (a do /prioridade aqui), que precisa estar aberta.` : late ? 'O mod ainda não aplicou o último pedido.' : `Ligado ao mod. Atualizado há ${ago(age)}.`
+}
+
+function render() {
+  if (!estado) return
+  for (const [id, p] of pend) if (estado.ultimoComando >= p.cmd) pend.delete(id)
+  if (pendAuto && estado.ultimoComando >= pendAuto.cmd) pendAuto = null
+  figures(); header(); chart(); log(); bays(); footer(); tray()
+  if (view === 'rede' && net) { writeAlvos(); net.layoutKey = ''; net.feedDirty = true; sideRede(); schedule(0) }
+}
+
+// Commands go to comandos.json; the mod applies each once and reports the last one in estado.ultimoComando.
+async function send(c) {
+  if (!live) return
+  const id = Math.max(Date.now(), lastId + 1); lastId = id
+  cmds = [...cmds, { id, ...c }].slice(-20)
+  if (c.acao === 'nivel') pend.set(c.sessao, { nivel: c.nivel, cmd: id, at: Date.now() })
+  if (c.acao === 'automatico') pendAuto = { ligado: c.ligado, cmd: id, at: Date.now() }
+  render()
+  try { await desk.fs.writeFile(`${DIR}/comandos.json`, JSON.stringify({ comandos: cmds }), 'utf8') } catch (e) { note(`Não consegui deixar o pedido para o mod: ${e.message}`) }
+}
+const B = byId('bays')
+B.addEventListener('click', ev => { const b = ev.target.closest('.sel button'); if (b && !estado?.sample) send({ acao: 'nivel', sessao: b.dataset.id, nivel: b.dataset.l }) })
+B.addEventListener('dragstart', ev => { const s = ev.target.closest('.st'); if (!s) return; ev.dataTransfer.setData('text/plain', s.dataset.id); s.classList.add('drag') })
+B.addEventListener('dragend', ev => ev.target.closest('.st')?.classList.remove('drag'))
+B.addEventListener('dragover', ev => { const c = ev.target.closest('.bay'); if (!c) return; ev.preventDefault(); document.querySelectorAll('.bay.over').forEach(x => x !== c && x.classList.remove('over')); c.classList.add('over') })
+B.addEventListener('dragleave', ev => { const c = ev.target.closest('.bay'); if (c && !c.contains(ev.relatedTarget)) c.classList.remove('over') })
+B.addEventListener('drop', ev => {
+  const c = ev.target.closest('.bay'); if (!c) return; ev.preventDefault(); c.classList.remove('over')
+  const id = ev.dataTransfer.getData('text/plain'), r = [...estado.sessoes, ...estado.fechadas].find(x => x.id === id)
+  if (r && levelOf(r) !== c.dataset.l) send({ acao: 'nivel', sessao: id, nivel: c.dataset.l })
+})
+byId('auto').onclick = () => send({ acao: 'automatico', ligado: !autoOn() })
+byId('resume').onclick = () => send({ acao: 'retomar' })
+
+function note(text, button, onclick) {
+  byId('note').hidden = !text; byId('notet').textContent = text ?? ''
+  const b = byId('noteb'); b.hidden = !button; b.textContent = button ?? ''; b.onclick = onclick ?? null
+}
+
+// In the desktop app: read the mod's estado.json, sample the machine live, keep the tray and the notices.
+async function poll() {
+  try {
+    const st = await desk.fs.stat(`${DIR}/estado.json`)
+    if (st.mtimeMs !== mtime) {
+      const next = JSON.parse(await desk.fs.readFile(`${DIR}/estado.json`, 'utf8'))
+      mtime = st.mtimeMs
+      if (estado && !estado.sample && notifyOn) for (const l of next.registro) if (l.em > seenLog && ['pausa', 'interrupcao', 'retomada', 'folga'].includes(l.tipo)) desk.notification.show({ body: l.texto.slice(0, 300) }).catch(() => {})
+      seenLog = Math.max(0, ...next.registro.map(l => l.em))
+      estado = next; note(null); render()
+    } else footer()
+  } catch (e) {
+    if (e.message?.startsWith('ENOENT')) note('O mod ainda não gravou o estado. Ligue-o com /prioridade aqui na sessão que abre as outras; ele grava a cada 30 s enquanto ela está aberta.')
+  }
+}
+const SAMPLER = "while($true){$c=(Get-CimInstance Win32_Processor|Measure-Object -Property LoadPercentage -Average).Average;$o=Get-CimInstance Win32_OperatingSystem;[Console]::Out.WriteLine(('{0};{1};{2}' -f [math]::Round($c),$o.FreePhysicalMemory,$o.TotalVisibleMemorySize));[Console]::Out.Flush();Start-Sleep -Seconds 3}"
+function startSampler() {
+  if (sampler || document.visibilityState !== 'visible') return
+  let buf = ''
+  sampler = desk.childProcess.spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', SAMPLER])
+  sampler.stdout.on('data', ch => {
+    buf += ch; const lines = buf.split(/\r?\n/); buf = lines.pop() ?? ''
+    for (const ln of lines) {
+      const m = /^(\d+);(\d+);(\d+)/.exec(ln.trim()); if (!m) continue
+      samples.push({ at: Date.now(), cpu: +m[1], ram: Math.round((+m[2] / +m[3]) * 100) })
+      samples = samples.filter(p => Date.now() - p.at < 30 * MIN)
+      if (estado) { figures(); chart(); tray() }
+    }
+  })
+  sampler.on('exit', () => { sampler = null })
+  sampler.on('error', () => { sampler = null })
+}
+document.addEventListener('visibilitychange', () => {
+  if (!live) return
+  if (document.visibilityState === 'visible') startSampler(); else { sampler?.kill().catch(() => {}); sampler = null }
+})
+document.addEventListener('visibilitychange', () => {
+  if (view !== 'rede' || !net) return
+  if (document.visibilityState === 'visible') { startTail(); schedule(0) } else stopTail()
+})
+
+// The app icon: three strips in their bays, the top one lit by the machine's state.
+function icon(size, mode) {
+  const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d'), u = size / 256
+  g.fillStyle = '#191c20'; g.beginPath(); g.roundRect(0, 0, size, size, 48 * u); g.fill()
+  const edge = mode === 'carregada' ? '#e5534b' : mode === 'folga' ? '#3fbf6a' : '#338ced'
+  ;[[edge, 176], ['#8d939b', 140], ['#4a5058', 104]].forEach(([col, w], i) => {
+    const top = (62 + i * 50) * u
+    g.fillStyle = '#2b3037'; g.beginPath(); g.roundRect(44 * u, top, w * u, 34 * u, 5 * u); g.fill()
+    g.fillStyle = col; g.fillRect(44 * u, top, 10 * u, 34 * u)
+  })
+  return c.toDataURL('image/png')
+}
+async function tray() {
+  if (!live || !estado) return
+  const tip = `CPU ${byId('cpu').textContent}, livre ${byId('ram').textContent}. ${byId('title').textContent}.`
+  const key = `${tip}|${autoOn()}|${estado.sessoes.some(r => r.pausa)}`
+  if (key === trayKey) return
+  trayKey = key
+  desk.tray.set({
+    icon: icon(32, estado.maquina.modo), iconIsTemplate: false, toolTip: tip.slice(0, 100),
+    menu: [
+      { label: 'Mostrar', click: () => desk.window.show() },
+      { label: 'Automático', type: 'checkbox', checked: autoOn(), click: () => send({ acao: 'automatico', ligado: !autoOn() }) },
+      { label: 'Retomar pausadas', enabled: estado.sessoes.some(r => r.pausa), click: () => send({ acao: 'retomar' }) },
+    ],
+  }).catch(() => {})
+}
+async function notices() {
+  const b = byId('notify'), st = await desk.permissions.state('notifications').catch(() => 'unavailable')
+  if (st === 'unavailable') { b.hidden = true; return }
+  try { notifyOn = st === 'granted' && localStorage.getItem('avisos') !== 'nao' } catch { notifyOn = st === 'granted' }
+  b.hidden = false; b.textContent = `Avisos do Windows: ${notifyOn ? 'ligados' : 'desligados'}`
+  b.onclick = async () => {
+    if (st !== 'granted') { await desk.permissions.request(['notifications']).catch(() => {}); return notices() }
+    notifyOn = !notifyOn; try { localStorage.setItem('avisos', notifyOn ? 'sim' : 'nao') } catch {}
+    b.textContent = `Avisos do Windows: ${notifyOn ? 'ligados' : 'desligados'}`
+  }
+}
+async function connect() {
+  const st = await desk.permissions.state('full-access').catch(() => 'unavailable')
+  if (st !== 'granted') {
+    note(st === 'denied' ? 'O app precisa de acesso aos arquivos para ler o mod. Libere nas permissões.' : 'Para ler o mod, o app precisa de acesso aos arquivos deste computador. Ele só lê e escreve na pasta do mod.',
+      st === 'denied' ? 'Abrir permissões' : 'Conectar ao mod',
+      async () => { if (st === 'denied') await desk.permissions.manage().catch(() => {}); else await desk.permissions.request(['full-access', 'menu-bar', 'notifications']).catch(() => {}); connect() })
+    return
+  }
+  live = true; note(null)
+  if ((await desk.permissions.state('menu-bar').catch(() => '')) === 'prompt') desk.permissions.request(['menu-bar']).catch(() => {})
+  notices(); startSampler(); await poll(); setInterval(poll, 2000)
+  if (view === 'rede') startTail()
+}
+
+// ---------------------------------------------------------------- Rede ao vivo
+// Who does what, read from the sessions' own conversation files: messages between sessions,
+// agents they open and the tools they use. Columns left to right, one strand per event.
+const CATS = {
+  ler: ['Ler e buscar', '#5ee38b'], editar: ['Editar código', '#f5d547'], terminal: ['Terminal', '#ff9f43'],
+  testes: ['Testes', '#ff5d6c'], checagens: ['Build e checagens', '#ff6bd6'], git: ['Git', '#b583ff'],
+  navegador: ['Navegador', '#3fe0e8'], internet: ['Internet', '#4fd1c5'],
+}
+const KINDS = { msg: ['Entre sessões', '#eaf2ff'], voce: ['Você', '#ffd29a'], agente: ['Agente aberto', '#9d8cff'] }
+const colorOf = c => (CATS[c] ?? KINDS[c] ?? ['', '#8a93b0'])[1]
+const HEADS = ['Você', 'Diretora', 'Sessões', 'Agentes', 'Ferramentas']
+const KEEP = 40 * MIN
+let view = 'prio', net = null
+
+function catOf(name, d) {
+  if (/^(Read|Grep|Glob|LSP|NotebookRead)$/.test(name) || /^mcp__(graft|codebase-memory|serena__(find|get|search|read|list))/.test(name)) return 'ler'
+  if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(name) || /^mcp__serena__(replace|insert|rename|create|safe_delete)/.test(name)) return 'editar'
+  if (name === 'Bash' || name === 'PowerShell') return CATS[d] ? d : 'terminal'
+  if (/^mcp__(Claude_Browser|playwright|claude-in-chrome)/.test(name)) return 'navegador'
+  if (name === 'WebSearch' || name === 'WebFetch') return 'internet'
+  return null
+}
+const agentLabel = t => String(t || 'agente').replace(/^[\w-]+:/, '').replace(/^general-purpose$/, 'geral').slice(0, 22)
+
+function netState() {
+  return { strands: [], agents: new Map(), hits: new Map(), feed: [], proc: null, raf: 0, last: 0, cacheAt: 0, cacheKey: '',
+    bg: document.createElement('canvas'), cache: document.createElement('canvas'), bloom: document.createElement('canvas'), pos: new Map(), layoutKey: '', hover: null, alvos: '', timer: 0 }
+}
+const dirNode = () => 'dir'
+function nodeOfLocal(id) {
+  if (!id) return null
+  if (estado?.diretora?.id === id) return 'dir'
+  return estado?.sessoes?.some(r => r.id === id) ? `ses:${id}` : null
+}
+function labelOfNode(id) {
+  if (id === 'voce') return 'Você'
+  if (id === 'dir') return 'Diretora'
+  if (id.startsWith('ses:')) { const r = estado.sessoes.find(x => `ses:${x.id}` === id); return r ? (r.nome || r.titulo.slice(0, 24)) : 'sessão' }
+  if (id.startsWith('age:')) return net.agents.get(id.slice(4))?.label ?? 'agente'
+  if (id.startsWith('fer:')) return CATS[id.slice(4)]?.[0] ?? id.slice(4)
+  return id
+}
+
+function addStrand(path, cat, at) {
+  if (path.some(p => !p)) return
+  const now = Date.now()
+  if (now - at > KEEP) return
+  net.strands.push({ path, cat, at, ph: Math.random(), j: Array.from({ length: 4 * path.length }, () => Math.random() * 2 - 1) })
+  if (net.strands.length > 700) net.strands.splice(0, net.strands.length - 700)
+  for (const p of path) net.hits.set(p, Math.max(net.hits.get(p) ?? 0, at))
+  net.feed.push({ at, path, cat })
+  if (net.feed.length > 80) net.feed.splice(0, net.feed.length - 80)
+  net.feedDirty = true
+}
+
+// One event from the reader: {s, k, at, n?, d?, a?, t?}.
+function ingest(ev) {
+  const src = ev.s && estado?.diretora?.id === ev.s ? 'dir' : nodeOfLocal(ev.s)
+  if (!src) return
+  if (ev.k === 'voce') return addStrand(['voce', src], 'voce', ev.at)
+  if (ev.k === 'de') { const from = nodeOfLocal(ev.d); if (from && !tailed(ev.d)) addStrand([from, src], 'msg', ev.at); return }
+  if (ev.k !== 'tool') return
+  if (ev.n === 'SendMessage' || ev.n === 'mcp__ccd_session_mgmt__send_message') { const to = nodeOfLocal(ev.d); if (to && to !== src) addStrand([src, to], 'msg', ev.at); return }
+  const cat = catOf(ev.n, ev.d)
+  let path = [src]
+  if (ev.a) {
+    let ag = net.agents.get(ev.a)
+    if (!ag) {
+      const same = [...net.agents.values()].filter(x => x.base === agentLabel(ev.t)).length
+      ag = { id: ev.a, base: agentLabel(ev.t), label: agentLabel(ev.t) + (same ? ` ${same + 1}` : ''), src, first: ev.at, last: ev.at }
+      net.agents.set(ev.a, ag)
+      addStrand([src, `age:${ev.a}`], 'agente', ev.at)
+    }
+    ag.last = Math.max(ag.last, ev.at)
+    path.push(`age:${ev.a}`)
+  }
+  if (cat) addStrand([...path, `fer:${cat}`], cat, ev.at)
+}
+const tailed = id => !!(net?.proc && (estado?.diretora?.id === id || estado?.sessoes?.some(r => r.id === id && r.pid)))
+
+function layout(W, H) {
+  const now = Date.now()
+  const order = { alta: 0, normal: 1, baixa: 2 }
+  const ses = [...(estado?.sessoes ?? [])].sort((a, b) => (order[levelOf(a)] - order[levelOf(b)]) || String(a.nome || a.titulo).localeCompare(String(b.nome || b.titulo)))
+  const sesIds = ses.map(r => `ses:${r.id}`)
+  const ags = [...net.agents.values()].filter(a => now - a.last < 15 * MIN).sort((a, b) => sesIds.indexOf(a.src) - sesIds.indexOf(b.src) || a.first - b.first)
+  const tools = Object.keys(CATS)
+  const key = [W, H, sesIds.join(','), ags.map(a => a.id).join(',')].join('|')
+  if (key === net.layoutKey) return
+  net.layoutKey = key
+  const pos = new Map(), xs = [70, 0.25, 0.47, 0.68, null].map((f, i) => i === 0 ? f : i === 4 ? W - 170 : Math.round(f * W))
+  const top = 104, bot = H - 30
+  const place = (col, items, meta) => {
+    const n = items.length, gap = Math.min(n > 1 ? (bot - top) / (n - 1) : 0, col === 4 ? 46 : 52)
+    items.forEach((id, i) => pos.set(id, { x: xs[col], y: Math.round((top + bot) / 2 + (i - (n - 1) / 2) * gap), col, ...meta(id, i) }))
+  }
+  place(0, ['voce'], () => ({ r: 5, color: KINDS.voce[1] }))
+  place(1, ['dir'], () => ({ r: 6.5, color: '#eaf2ff' }))
+  place(2, sesIds, id => { const r = ses.find(x => `ses:${x.id}` === id); return { r: levelOf(r) === 'alta' ? 5.5 : 4, color: r.pausa ? '#ff5d6c' : r.estado === 'working' ? '#5ee38b' : r.estado === 'needs_input' ? '#f5c451' : '#8a93b0' } })
+  place(3, ags.map(a => `age:${a.id}`), () => ({ r: 3.5, color: KINDS.agente[1] }))
+  place(4, tools.map(t => `fer:${t}`), id => ({ r: 4, color: CATS[id.slice(4)][1] }))
+  net.pos = pos
+  net.xs = xs
+  net.cacheAt = 0
+}
+
+function ctrl(a, b, j, k) {
+  const dx = b.x - a.x
+  if (Math.abs(dx) < 4) {
+    const bulge = 80 + 60 * Math.abs(j[k])
+    return [a.x, a.y, a.x + bulge, a.y + j[k + 1] * 10, b.x + bulge, b.y + j[k + 2] * 10, b.x, b.y]
+  }
+  const y1 = a.y + j[k] * 3, y2 = b.y + j[k + 1] * 3
+  return [a.x, y1, a.x + dx * 0.5, y1 + j[k + 2] * 26, b.x - dx * 0.5, y2 + j[k + 3] * 26, b.x, y2]
+}
+function strandAlpha(age) { return 0.05 + 0.07 * Math.exp(-age / (20 * MIN)) + 0.5 * Math.exp(-age / 40000) }
+function strokeStrand(g, s, alpha, width) {
+  g.globalAlpha = Math.min(1, alpha); g.lineWidth = width
+  g.beginPath()
+  for (let i = 0; i < s.path.length - 1; i++) {
+    const a = net.pos.get(s.path[i]), b = net.pos.get(s.path[i + 1])
+    if (!a || !b) continue
+    const c = ctrl(a, b, s.j, i * 4)
+    g.moveTo(c[0], c[1]); g.bezierCurveTo(c[2], c[3], c[4], c[5], c[6], c[7])
+  }
+  g.stroke()
+}
+const related = s => !net.hover || s.path.includes(net.hover)
+
+function paintBg(W, H, dpr) {
+  const c = net.bg; c.width = Math.round(W * dpr); c.height = Math.round(H * dpr)
+  const g = c.getContext('2d'); g.scale(dpr, dpr)
+  const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#1d1840'); gr.addColorStop(0.42, '#0d1024'); gr.addColorStop(1, '#06070d')
+  g.fillStyle = gr; g.fillRect(0, 0, W, H)
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  for (let i = 0; i < 160; i++) { g.globalAlpha = 0.15 + rnd() * 0.5; g.fillStyle = '#cfd6ff'; g.beginPath(); g.arc(rnd() * W, rnd() * H, rnd() * 1.1 + 0.2, 0, 7); g.fill() }
+  const mx = W - 60, my = 42, mg = g.createRadialGradient(mx, my, 0, mx, my, 26)
+  mg.addColorStop(0, 'rgba(255,255,255,.9)'); mg.addColorStop(0.18, 'rgba(230,236,255,.5)'); mg.addColorStop(1, 'rgba(200,210,255,0)')
+  g.globalAlpha = 1; g.fillStyle = mg; g.fillRect(mx - 30, my - 30, 60, 60)
+  g.fillStyle = '#8f97c4'; g.font = '500 12px "Barlow Semi Condensed", sans-serif'; g.textAlign = 'center'
+  net.xs.forEach((x, i) => { g.textAlign = i === 4 ? 'left' : 'center'; g.fillText(HEADS[i], i === 4 ? x - 4 : x, 80) })
+}
+function paintCache(W, H, dpr, now) {
+  const c = net.cache; if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr) }
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H)
+  g.globalCompositeOperation = 'lighter'
+  for (const s of net.strands) {
+    const age = now - s.at; if (age < 2500) continue
+    g.strokeStyle = colorOf(s.cat)
+    strokeStrand(g, s, strandAlpha(age) * (related(s) ? (net.hover ? 2.2 : 1) : 0.18), 1)
+  }
+  // A soft glow under the strands, like light through haze: the same picture, blurred, drawn once per repaint.
+  const b = net.bloom; if (b.width !== c.width || b.height !== c.height) { b.width = c.width; b.height = c.height }
+  const bg = b.getContext('2d'); bg.setTransform(1, 0, 0, 1, 0, 0); bg.clearRect(0, 0, b.width, b.height)
+  bg.filter = `blur(${Math.round(5 * dpr)}px)`; bg.drawImage(c, 0, 0); bg.filter = 'none'
+  net.cacheAt = now
+}
+// A soft round glow per color, drawn once and stamped wherever light travels.
+const sprites = new Map()
+function glow(color) {
+  let c = sprites.get(color)
+  if (!c) {
+    c = document.createElement('canvas'); c.width = c.height = 32
+    const g = c.getContext('2d'), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16)
+    gr.addColorStop(0, color); gr.addColorStop(0.35, color + '88'); gr.addColorStop(1, color + '00')
+    g.fillStyle = gr; g.fillRect(0, 0, 32, 32); sprites.set(color, c)
+  }
+  return c
+}
+const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+// Light that keeps running along a strand: where it is at this moment, its trail behind it.
+function travel(g, s, u, alpha, size) {
+  const seg = s.path.length - 1, i = Math.min(seg - 1, Math.floor(u * seg)), lt = u * seg - i
+  const a = net.pos.get(s.path[i]), b = net.pos.get(s.path[i + 1])
+  if (!a || !b || alpha < 0.02) return
+  const c = ctrl(a, b, s.j, i * 4), col = colorOf(s.cat)
+  g.fillStyle = col
+  for (let k = 1; k < 5; k++) {
+    const [px, py] = bez(c, Math.max(0, lt - k * 0.03))
+    g.globalAlpha = alpha * (1 - k / 5) * 0.8; g.beginPath(); g.arc(px, py, size * (1 - k / 7), 0, 7); g.fill()
+  }
+  const [hx, hy] = bez(c, lt), r = size * 5
+  g.globalAlpha = alpha; g.drawImage(glow(col), hx - r, hy - r, 2 * r, 2 * r)
+  g.globalAlpha = Math.min(1, alpha * 1.3); g.beginPath(); g.arc(hx, hy, size, 0, 7); g.fill()
+}
+function bez(c, t) {
+  const u = 1 - t
+  return [u * u * u * c[0] + 3 * u * u * t * c[2] + 3 * u * t * t * c[4] + t * t * t * c[6], u * u * u * c[1] + 3 * u * u * t * c[3] + 3 * u * t * t * c[5] + t * t * t * c[7]]
+}
+function frame() {
+  net.raf = 0; net.due = 0
+  if (view !== 'rede' || document.visibilityState !== 'visible') return
+  const cv = byId('net'), W = cv.clientWidth, H = cv.clientHeight
+  if (!W || !H) return
+  const dpr = Math.min(2, window.devicePixelRatio || 1), now = Date.now()
+  net.strands = net.strands.filter(s => now - s.at < KEEP)
+  const before = net.layoutKey
+  layout(W, H)
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr) || before !== net.layoutKey) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); paintBg(W, H, dpr) }
+  if (now - net.cacheAt > 2000 || net.cacheKey !== String(net.hover)) { net.cacheKey = String(net.hover); paintCache(W, H, dpr, now) }
+  const g = cv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0)
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1
+  g.drawImage(net.bg, 0, 0)
+  // The whole web breathes: its glow and its strands swell and fade on a slow beat.
+  const beat = still ? 0.5 : 0.5 + 0.5 * Math.sin(now * 2 * Math.PI / 3200)
+  g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.5 + 0.65 * beat; g.drawImage(net.bloom, 0, 0)
+  g.globalAlpha = 0.75 + 0.25 * beat; g.drawImage(net.cache, 0, 0)
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.globalCompositeOperation = 'lighter'
+  let busy = false
+  // Pulses keep running along the recent strands, each on its own rhythm; newer strands shine brighter.
+  if (!still) {
+    let n = 0
+    for (let x = net.strands.length - 1; x >= 0 && n < 240; x--) {
+      const s = net.strands[x], age = now - s.at; if (age < 2500) continue
+      n++
+      const period = 2400 + 1200 * (s.path.length - 1), u = (now / period + s.ph) % 1
+      const flick = 0.7 + 0.3 * Math.sin(now / 260 + s.ph * 40)
+      travel(g, s, u, Math.min(0.9, 0.22 + 2.2 * strandAlpha(age)) * flick * (related(s) ? 1 : 0.12), 1.3)
+    }
+    if (n) busy = true
+  }
+  for (const s of net.strands) {
+    const age = now - s.at; if (age >= 2500) continue
+    busy = true
+    g.strokeStyle = colorOf(s.cat)
+    strokeStrand(g, s, strandAlpha(age) * (related(s) ? 1 : 0.2), 1.4)
+    const seg = s.path.length - 1, dur = 900 * seg, t = Math.min(0.999, age / dur)
+    if (age < dur) {
+      const i = Math.floor(t * seg), a = net.pos.get(s.path[i]), b = net.pos.get(s.path[i + 1])
+      if (a && b) {
+        travel(g, s, t, related(s) ? 1 : 0.25, 2.4)
+      }
+    }
+  }
+  g.globalCompositeOperation = 'source-over'
+  g.font = '500 12px "Barlow Semi Condensed", sans-serif'; g.lineJoin = 'round'
+  for (const [id, p] of net.pos) {
+    const hit = now - (net.hits.get(id) ?? 0), dim = net.hover && net.hover !== id && !net.strands.some(s => s.path.includes(net.hover) && s.path.includes(id))
+    g.globalAlpha = dim ? 0.35 : 1
+    if (hit < 4000) {
+      busy = true
+      const k = hit / 4000, gl = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r + 16)
+      gl.addColorStop(0, p.color); gl.addColorStop(1, 'rgba(0,0,0,0)')
+      g.globalAlpha = (1 - k) * 0.55; g.fillStyle = gl; g.beginPath(); g.arc(p.x, p.y, p.r + 16, 0, 7); g.fill()
+      g.globalAlpha = (1 - k) * 0.8; g.strokeStyle = p.color; g.lineWidth = 1; g.beginPath(); g.arc(p.x, p.y, p.r + 3 + k * 10, 0, 7); g.stroke()
+      g.globalAlpha = dim ? 0.35 : 1
+    }
+    else if (!still && hit < 3 * MIN) {
+      // A node that worked in the last minutes keeps a soft pulse around it.
+      g.globalAlpha = (dim ? 0.1 : 0.2) + 0.3 * beat; g.drawImage(glow(p.color), p.x - p.r - 9, p.y - p.r - 9, 2 * p.r + 18, 2 * p.r + 18)
+      g.strokeStyle = p.color; g.lineWidth = 1; g.globalAlpha = (dim ? 0.1 : 0.25) * (1 - beat) + 0.1
+      g.beginPath(); g.arc(p.x, p.y, p.r + 3 + 4 * beat, 0, 7); g.stroke()
+      g.globalAlpha = dim ? 0.35 : 1
+      busy = true
+    }
+    g.fillStyle = '#0b0d1c'; g.strokeStyle = p.color; g.lineWidth = 1.6
+    g.beginPath(); g.arc(p.x, p.y, p.r, 0, 7); g.fill(); g.stroke()
+    const right = p.col === 4, txt = labelOfNode(id)
+    g.textAlign = right ? 'left' : 'right'; g.textBaseline = 'middle'
+    const tx = right ? p.x + p.r + 8 : p.x - p.r - 8
+    g.strokeStyle = 'rgba(7,8,15,.85)'; g.lineWidth = 3.5; g.strokeText(txt, tx, p.y)
+    g.fillStyle = p.col === 4 ? '#dfe4ff' : '#c4cbea'; g.fillText(txt, tx, p.y)
+  }
+  net.last = now
+  schedule(busy ? 33 : 500)
+}
+function schedule(ms) {
+  if (!net || view !== 'rede') return
+  const due = Date.now() + Math.max(0, ms - (Date.now() - net.last))
+  if (net.due && net.due <= due) return
+  clearTimeout(net.tmo); cancelAnimationFrame(net.raf)
+  net.due = due
+  net.tmo = setTimeout(() => { net.raf = requestAnimationFrame(frame) }, due - Date.now())
+}
+
+function sideRede() {
+  if (!net.feedDirty) return
+  net.feedDirty = false
+  const items = [...net.feed].reverse().slice(0, 40)
+  byId('feed').innerHTML = items.length ? items.map(e => `<li><time>${hhmm(e.at)}</time><span title="${esc(e.path.map(labelOfNode).join(' → '))}"><i style="background:${colorOf(e.cat)}"></i>${esc(e.path.map(labelOfNode).join(' → '))}</span></li>`).join('') : '<li><span></span><span>Esperando a primeira ação.</span></li>'
+  const since = Date.now() - 30 * MIN, count = {}
+  for (const s of net.strands) if (s.at > since) count[s.cat] = (count[s.cat] ?? 0) + 1
+  byId('legend').innerHTML = [...Object.keys(CATS), 'msg', 'agente', 'voce'].map(k => `<span><i style="background:${colorOf(k)}"></i>${esc((CATS[k] ?? KINDS[k])[0])}<em>${count[k] ?? 0}</em></span>`).join('')
+  const total = net.strands.filter(s => s.at > since).length
+  byId('netsub').textContent = estado?.sample ? 'Dados de mostra. Instalado, o app lê as conversas das sessões ao vivo.' : `${total} ${total === 1 ? 'ação' : 'ações'} nos últimos 30 minutos`
+}
+
+// The reader: a PowerShell loop that follows each session's conversation file (and its agents')
+// from the end and prints one small JSON line per tool call, message or prompt. Nothing else leaves it.
+const TAIL = String.raw`$ErrorActionPreference = 'SilentlyContinue'
+$base = Join-Path $env:USERPROFILE '.claude'
+$alvosPath = Join-Path $base 'prioridade-sessoes-app\rede-alvos.json'
+$proj = Join-Path $base 'projects'
+$parent = (Get-CimInstance Win32_Process -Filter ('ProcessId=' + $PID)).ParentProcessId
+$files = @{}; $pidUuid = @{}; $uuidPath = @{}; $alvosAt = [datetime]::MinValue; $aliveAt = Get-Date
+$rxTs = [regex]'"timestamp":"([^"]+)"'
+$rxTool = [regex]'"type":"tool_use","id":"[^"]*","name":"([^"]+)","input":\{(.{0,600})'
+$rxFrom = [regex]'cross-session-message from=\\"(local_[0-9a-f-]{36})'
+$rxUser = [regex]'"type":"user","message":\{"role":"user","content":"(?!<|Another Claude)'
+function Classify([string]$c) {
+  if ($c -match '(?i)pytest|vitest|jest|playwright test|plugin test') { return 'testes' }
+  if ($c -match '(?i)pnpm build|next build|\btsc\b|eslint|ruff|pyright|mypy|plugin validate') { return 'checagens' }
+  if ($c -match '(?i)(^|[\s;&|("\\])(rtk )?git\s') { return 'git' }
+  return 'terminal'
+}
+function Emit($f, $k, $at, $n, $d) {
+  $o = [ordered]@{ s = $f.s; k = $k; at = $at }
+  if ($n) { $o.n = $n }
+  if ($d) { $o.d = $d }
+  if ($f.a) { $o.a = $f.a.k; $o.t = $f.a.t }
+  [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress))
+}
+while ($true) {
+  $now = Get-Date
+  if (($now - $aliveAt).TotalSeconds -ge 10) {
+    $aliveAt = $now
+    if (-not (Get-Process -Id $parent -ErrorAction SilentlyContinue)) { exit }
+  }
+  $horizon = [DateTimeOffset]::UtcNow.AddMinutes(-40).ToUnixTimeMilliseconds()
+  if (($now - $alvosAt).TotalSeconds -ge 10) {
+    $alvosAt = $now
+    $alvos = $null
+    try { $alvos = Get-Content -LiteralPath $alvosPath -Raw -Encoding UTF8 | ConvertFrom-Json } catch {}
+    if ($alvos) {
+      $want = @{}
+      if ($alvos.dir -and $alvos.dir.transcript) { $want[[string]$alvos.dir.transcript] = @{ s = $alvos.dir.id; a = $null } }
+      foreach ($x in @($alvos.sessoes)) {
+        if (-not $x.pid) { continue }
+        $u = $pidUuid[[int]$x.pid]
+        if (-not $u) {
+          $cl = [string](Get-CimInstance Win32_Process -Filter ('ProcessId=' + [int]$x.pid)).CommandLine
+          if ($cl -match '--(?:resume|session-id)[= ]([0-9a-f-]{36})') { $u = $Matches[1]; $pidUuid[[int]$x.pid] = $u }
+        }
+        if (-not $u) { continue }
+        $p = $uuidPath[$u]
+        if (-not $p) {
+          $p = Get-ChildItem -LiteralPath $proj -Directory | ForEach-Object { Join-Path $_.FullName ($u + '.jsonl') } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if ($p) { $uuidPath[$u] = $p }
+        }
+        if ($p) { $want[$p] = @{ s = $x.id; a = $null } }
+      }
+      foreach ($mp in @($want.Keys)) {
+        $sub = Join-Path ($mp -replace '\.jsonl$', '') 'subagents'
+        if (Test-Path -LiteralPath $sub) {
+          Get-ChildItem -LiteralPath $sub -Filter 'agent-*.jsonl' | Where-Object { $_.LastWriteTime -gt $now.AddMinutes(-20) } | ForEach-Object {
+            $meta = $_.FullName -replace '\.jsonl$', '.meta.json'
+            $t = 'agente'
+            if (Test-Path -LiteralPath $meta) { try { $t = (Get-Content -LiteralPath $meta -Raw | ConvertFrom-Json).agentType } catch {} }
+            $want[$_.FullName] = @{ s = $want[$mp].s; a = @{ k = $_.BaseName; t = $t } }
+          }
+        }
+      }
+      foreach ($k in @($files.Keys)) { if (-not $want.ContainsKey($k)) { $files.Remove($k) } }
+      foreach ($k in @($want.Keys)) { if (-not $files.ContainsKey($k)) { $files[$k] = @{ s = $want[$k].s; a = $want[$k].a; pos = -1; buf = ''; skip = $false } } }
+    }
+  }
+  foreach ($k in @($files.Keys)) {
+    $f = $files[$k]
+    $fs = $null
+    try {
+      $fs = [IO.File]::Open($k, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+      $len = $fs.Length
+      if ($f.pos -lt 0) { $back = 2097152; if ($f.a) { $back = 524288 }; $f.pos = [Math]::Max(0, $len - $back); $f.skip = ($f.pos -gt 0) }
+      if ($len -lt $f.pos) { $f.pos = 0; $f.buf = '' }
+      if ($len -gt $f.pos) {
+        $n = [int][Math]::Min($len - $f.pos, 8388608)
+        $bytes = New-Object byte[] $n
+        $fs.Position = $f.pos
+        $r = $fs.Read($bytes, 0, $n)
+        $f.pos += $r
+        $lines = ($f.buf + [Text.Encoding]::UTF8.GetString($bytes, 0, $r)).Split([char]10)
+        $f.buf = $lines[$lines.Length - 1]
+        for ($i = 0; $i -lt $lines.Length - 1; $i++) {
+          if ($f.skip) { $f.skip = $false; continue }
+          $ln = $lines[$i]
+          $ms = $rxTs.Matches($ln)
+          if ($ms.Count -eq 0) { continue }
+          $at = [DateTimeOffset]::Parse($ms[$ms.Count - 1].Groups[1].Value).ToUnixTimeMilliseconds()
+          if ($at -lt $horizon) { continue }
+          if ($ln.Contains('"type":"assistant"')) {
+            foreach ($m in $rxTool.Matches($ln)) {
+              $name = $m.Groups[1].Value; $inp = $m.Groups[2].Value; $d = $null
+              if ($name -eq 'Bash' -or $name -eq 'PowerShell') { $d = Classify $inp }
+              elseif ($name -eq 'SendMessage') { if ($inp -match '"to":"(local_[0-9a-f-]{36})') { $d = $Matches[1] } }
+              elseif ($name -eq 'mcp__ccd_session_mgmt__send_message') { if ($inp -match '"session_id":"(local_[0-9a-f-]{36})') { $d = $Matches[1] } }
+              Emit $f 'tool' $at $name $d
+            }
+          } elseif (-not $f.a -and $ln.Contains('"type":"user"')) {
+            $mf = $rxFrom.Match($ln)
+            if ($mf.Success) { Emit $f 'de' $at $null $mf.Groups[1].Value }
+            elseif ($ln.Contains('"role":"user"') -and -not ($ln.Contains('"tool_use_id"') -or $ln.Contains('"isMeta":true') -or $ln.Contains('isCompactSummary') -or $ln.Contains('<task-notification>') -or $ln.Contains('<side-sessions-event>') -or $ln.Contains('<ci-monitor-event>') -or $ln.Contains('Cross-session'))) { Emit $f 'voce' $at $null $null }
+          }
+        }
+      }
+    } catch {} finally { if ($fs) { $fs.Dispose() } }
+  }
+  [Console]::Out.Flush()
+  Start-Sleep -Milliseconds 1000
+}`
+const TAIL_CMD = "& ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude\\prioridade-sessoes-app\\rede-tail.ps1'))))"
+
+async function writeAlvos() {
+  if (!live || !net?.proc) return
+  const body = JSON.stringify({ dir: estado.diretora ?? null, sessoes: estado.sessoes.map(r => ({ id: r.id, pid: r.pid ?? null })) })
+  if (body === net.alvos) return
+  net.alvos = body
+  await desk.fs.writeFile(`${DIR}/rede-alvos.json`, body, 'utf8').catch(() => { net.alvos = '' })
+}
+async function startTail() {
+  if (net.proc || !live || view !== 'rede' || document.visibilityState !== 'visible') return
+  net.strands = []; net.agents.clear(); net.feed = []; net.hits.clear(); net.layoutKey = ''; net.feedDirty = true
+  try { await desk.fs.writeFile(`${DIR}/rede-tail.ps1`, TAIL, 'utf8') } catch (e) { byId('netsub').textContent = `Não consegui preparar o leitor: ${e.message}`; return }
+  let buf = ''
+  net.proc = desk.childProcess.spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', TAIL_CMD])
+  net.alvos = ''
+  await writeAlvos()
+  net.proc.stdout.on('data', ch => {
+    buf += ch; const lines = buf.split(/\r?\n/); buf = lines.pop() ?? ''
+    for (const ln of lines) { if (!ln.startsWith('{')) continue; try { ingest(JSON.parse(ln)) } catch {} }
+    sideRede(); schedule(33)
+  })
+  net.proc.on('exit', () => { net.proc = null })
+  net.proc.on('error', () => { net.proc = null })
+}
+function stopTail() { net?.proc?.kill().catch(() => {}); if (net) net.proc = null }
+
+// Outside the desktop app: a believable stream from the sample sessions.
+function sampleNet() {
+  const ses = estado.sessoes, now = Date.now(), cats = Object.keys(CATS)
+  const w = { ler: 9, editar: 5, terminal: 4, testes: 3, checagens: 2, git: 2, navegador: 1, internet: 1 }
+  const pick = () => { let r = Math.random() * 27; for (const c of cats) { r -= w[c]; if (r <= 0) return c } return 'ler' }
+  const agents = [['ag1', 'code-reviewer', 'b'], ['ag2', 'implementer', 'a'], ['ag3', 'security-reviewer', 'b'], ['ag4', 'Explore', 'c']]
+  const one = at => {
+    const r = Math.random(), s = ses[Math.floor(Math.random() * ses.length)]
+    if (r < 0.06) return ingest({ s: 'dir-mostra', k: 'voce', at })
+    if (r < 0.14) return ingest({ s: 'dir-mostra', k: 'tool', n: 'SendMessage', d: s.id, at })
+    if (r < 0.2) return ingest({ s: s.id, k: 'tool', n: 'SendMessage', d: 'dir-mostra', at })
+    if (r < 0.48) { const [a, t, sid] = agents[Math.floor(Math.random() * agents.length)]; return ingest({ s: sid, a, t, k: 'tool', n: 'Read', at, ...(Math.random() < 0.5 ? {} : { n: 'Bash', d: pick() }) }) }
+    const c = pick()
+    return ingest({ s: Math.random() < 0.12 ? 'dir-mostra' : s.id, k: 'tool', n: c === 'ler' ? 'Read' : c === 'editar' ? 'Edit' : c === 'navegador' ? 'mcp__Claude_Browser__navigate' : c === 'internet' ? 'WebSearch' : 'Bash', d: c, at })
+  }
+  for (let i = 0; i < 340; i++) one(now - Math.random() * 30 * MIN)
+  net.strands.sort((a, b) => a.at - b.at); net.feed.sort((a, b) => a.at - b.at)
+  clearInterval(net.timer)
+  net.timer = setInterval(() => { if (view === 'rede' && estado?.sample) { one(Date.now()); sideRede(); schedule(33) } }, 650)
+}
+
+function setView(v) {
+  view = v
+  try { localStorage.setItem('vista', v) } catch {}
+  byId('tPrio').setAttribute('aria-selected', String(v === 'prio')); byId('tRede').setAttribute('aria-selected', String(v === 'rede'))
+  byId('vPrio').hidden = v !== 'prio'; byId('vRede').hidden = v !== 'rede'
+  byId('sbPrio').hidden = v !== 'prio'; byId('sbRede').hidden = v !== 'rede'
+  document.querySelector('.main').classList.toggle('redeOn', v === 'rede')
+  if (v === 'rede') {
+    net = net ?? netState()
+    if (estado?.sample && !net.strands.length) sampleNet()
+    if (live) startTail()
+    net.layoutKey = ''; net.feedDirty = true; sideRede(); schedule(0)
+  } else { stopTail() }
+  if (v === 'prio') chart()
+}
+byId('tPrio').onclick = () => setView('prio')
+byId('tRede').onclick = () => setView('rede')
+byId('net').addEventListener('pointermove', ev => {
+  if (!net) return
+  const rc = byId('net').getBoundingClientRect(), x = ev.clientX - rc.left, y = ev.clientY - rc.top
+  let best = null, bd = 14
+  for (const [id, p] of net.pos) { const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = id } }
+  const tip = byId('ntip')
+  if (best !== net.hover) { net.hover = best; schedule(0) }
+  if (!best) { tip.style.display = 'none'; return }
+  const since = Date.now() - 30 * MIN, n = net.strands.filter(s => s.at > since && s.path.includes(best)).length
+  tip.style.display = 'block'; tip.textContent = `${labelOfNode(best)}: ${n} ${n === 1 ? 'ação' : 'ações'} em 30 min`
+  tip.style.left = `${Math.min(rc.width - tip.offsetWidth - 8, x + 14)}px`; tip.style.top = `${Math.max(8, y - 30)}px`
+})
+byId('net').addEventListener('pointerleave', () => { if (net) { net.hover = null; byId('ntip').style.display = 'none'; schedule(0) } })
+
+async function boot() {
+  estado = sample(); render()
+  let saved = 'prio'
+  try { saved = localStorage.getItem('vista') || 'prio' } catch {}
+  setView(location.hash === '#rede' ? 'rede' : saved === 'rede' ? 'rede' : 'prio')
+  new ResizeObserver(() => { if (net) schedule(0) }).observe(byId('vRede'))
+  setInterval(() => { if (estado) { header(); footer() } }, 1000)
+  desk = await Promise.resolve(window.claude?.use?.('desktop') ?? null).catch(() => null)
+  if (desk?.fs) {
+    desk.app.dock.setIcon(icon(256, 'normal')).catch(() => {})
+    desk.window.setOptions(OPTS).catch(() => {})
+    connect()
+    return
+  }
+  const state = await desk?.install?.state().catch(() => 'unavailable')
+  if (state === 'available' || (state === 'installed' && desk.install.open)) {
+    const open = state === 'installed'
+    note('Dados de mostra. Instalado, o app abre em janela própria e mostra as suas sessões ao vivo.', open ? 'Abrir o app' : 'Instalar como app',
+      () => desk.install[open ? 'open' : 'request']().then(r => { if (r === 'installed') note('App instalado. Abra "Prioridade das sessões" no menu Iniciar.') }).catch(() => {}))
+  } else note('Dados de mostra. Este painel funciona no app de desktop: instale pelo menu do artefato no app do Claude.')
+}
+boot()
+}
+</script>
+</body>
+</html>

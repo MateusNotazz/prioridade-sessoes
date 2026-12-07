@@ -1,0 +1,6 @@
+{
+  "name": "prioridade-sessoes",
+  "description": "O mod Prioridade das sessões para o Claude Code.",
+  "owner": { "name": "MateusNotazz" },
+  "plugins": [{ "name": "prioridade-sessoes", "source": "./" }]
+}

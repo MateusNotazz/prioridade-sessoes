@@ -1,0 +1,7 @@
+{
+  "name": "prioridade-sessoes",
+  "version": "0.1.0",
+  "description": "Prioridade das sessões: você marca as principais; com a máquina carregada o mod pausa as outras, com folga libera mais agentes às principais",
+  "author": { "name": "MateusNotazz" },
+  "types": "./types/index.d.ts"
+}
