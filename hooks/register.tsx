@@ -781,8 +781,9 @@ async function self($: Engine): Promise<{ id: string | null; transcript: string 
   } catch {
     // The view still works without it: messages to the director just lack their arrow.
   }
-  const transcript = await $.session
-    .info()
+  // Inside the promise chain, so a runtime without session.info (the test kit) lands in catch too.
+  const transcript = await Promise.resolve()
+    .then(() => $.session.info())
     .then(i => i.transcriptPath ?? null)
     .catch(() => null)
   selfInfo = { id, transcript }
