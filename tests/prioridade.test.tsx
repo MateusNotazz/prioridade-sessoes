@@ -26,6 +26,8 @@ type World = {
   clock: MockClock
   kept: Map<string, unknown>
   files: Map<string, { text: string; mtimeMs: number }>
+  /** When set, list_sessions answers with this text instead of the four sessions. */
+  listText?: string
 }
 
 const SESSIONS = [
@@ -95,6 +97,7 @@ function world(on: On, entries: Record<string, unknown> = {}): World {
     w.calls.push({ tool: e.tool, args: e.args })
     if (e.tool === 'get_session') return { value: { isError: false, content: [{ type: 'text' as const, text: JSON.stringify({ sessionId: 'local_dir' }) }] } }
     if (e.tool === 'list_sessions') {
+      if (w.listText !== undefined) return { value: { isError: false, content: [{ type: 'text' as const, text: w.listText }] } }
       const rows: Record<string, unknown>[] = SESSIONS.map((s, i) => ({ sessionId: s.id, title: s.title, name: s.name, state: w.states[s.id], live: true, isArchived: false, pid: 100 + i }))
       rows.push({ sessionId: 'local_btw', title: 'btw: conversa paralela', name: 'btw', state: 'working', live: true, isArchived: false, sideChat: true })
       return { value: { isError: false, content: [{ type: 'text' as const, text: JSON.stringify(rows) }] } }
@@ -369,4 +372,23 @@ test('dar Alta a uma sessão pausada a retoma, e desligar o automático retoma a
   expect(resumes(w, 'local_testes')).toHaveLength(1)
   expect(w.kept.get('pausadas')).toEqual([])
   expect(w.kept.get('auto')).toBe(false)
+})
+
+test('sem nenhuma sessão aberta por esta, a lista vazia não vira erro; uma resposta JSON estranha continua sendo erro', async ($, on) => {
+  const w = world(on)
+  const estado = () => JSON.parse(w.files.get('prioridade-sessoes-app/estado.json')?.text ?? '{}') as { erro?: string | null; sessoes?: unknown[] }
+  for (const empty of ['', 'No linked sessions.']) {
+    w.listText = empty
+    await aqui($)
+    await w.clock.advance(1 * MIN)
+    expect(estado().erro).toBeNull()
+    expect(estado().sessoes).toEqual([])
+    const ui = await $.ui.mount(PANE)
+    expect(await ui.find({ type: 'Text', text: /só acompanha as sessões que esta sessão abre/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /formato que o mod não lê/ })).toBeUndefined()
+    await ui.unmount()
+  }
+  w.listText = '{"sessions":[]}'
+  await w.clock.advance(1 * MIN)
+  expect(estado().erro).toContain('formato que o mod não lê')
 })

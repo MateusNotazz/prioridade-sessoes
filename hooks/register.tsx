@@ -216,9 +216,13 @@ async function listSessions($: Engine): Promise<{ rows: Row[] } | { error: strin
   }
   const text = textOf(res)
   if (res.isError) return { error: cut(text || 'A lista de sessões do app recusou o pedido.', 140) }
+  // A director that has opened no session yet can get nothing or a sentence back instead of `[]`:
+  // that is an empty list, not an unreadable one. Only a JSON answer that is not a list is an error.
+  const body = text.trim()
+  if (!body.startsWith('[') && !body.startsWith('{')) return { rows: [] }
   let parsed: unknown
   try {
-    parsed = JSON.parse(text)
+    parsed = JSON.parse(body)
   } catch {
     return { error: 'A lista de sessões veio num formato que o mod não lê.' }
   }
@@ -1095,7 +1099,7 @@ export const register: Register = on => {
           </Box>
           {status.error !== undefined && <Text color="warning">⚠ {status.error}</Text>}
           {prio.length === 0 && <Text color="warning">Escolha Alta para as sessões que nunca devem parar (e Baixa para as que podem parar primeiro). Até lá o mod só mede.</Text>}
-          {rows.length === 0 && status.error === undefined && <Text dimColor>Nenhuma sessão ligada a esta está aberta.</Text>}
+          {rows.length === 0 && status.error === undefined && <Text dimColor>Nenhuma sessão aberta a partir desta. O mod só acompanha as sessões que esta sessão abre.</Text>}
           {groups.map(g => (
             <Box key={`g-${g.lv}`} flexDirection="column">
               <Text dimColor bold>
