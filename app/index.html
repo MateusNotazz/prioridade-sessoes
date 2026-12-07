@@ -441,11 +441,32 @@ async function notices() {
   }
 }
 async function connect() {
-  const st = await desk.permissions.state('full-access').catch(() => 'unavailable')
+  let why = ''
+  const st = await desk.permissions.state('full-access').catch(e => { why = e.message; return 'unavailable' })
+  if (st === 'unavailable') {
+    // The Claude app will not let this window ask: say so instead of a button that does nothing,
+    // with every permission's state, which tells "this window is not ready" from "full access refused".
+    const all = await desk.permissions.state().catch(() => null)
+    const others = all && typeof all === 'object' ? Object.entries(all).filter(([k]) => k !== 'full-access').map(([k, v]) => `${k}: ${v}`).join(', ') : 'não li'
+    note(`O Claude não liberou o acesso aos arquivos para este app (estado: unavailable${why ? `, ${why}` : ''}). Acontece enquanto o app do Claude ainda carrega, quando outra organização está selecionada nele, quando a organização não permite acesso total ou quando o Claude não consegue confirmar que o artefato só foi escrito por gente da organização. Sem esse acesso, use o painel do mod (/prioridade). As outras permissões: ${others}.`,
+      'Tentar de novo', () => connect())
+    return
+  }
   if (st !== 'granted') {
     note(st === 'denied' ? 'O app precisa de acesso aos arquivos para ler o mod. Libere nas permissões.' : 'Para ler o mod, o app precisa de acesso aos arquivos deste computador. Ele só lê e escreve na pasta do mod.',
       st === 'denied' ? 'Abrir permissões' : 'Conectar ao mod',
-      async () => { if (st === 'denied') await desk.permissions.manage().catch(() => {}); else await desk.permissions.request(['full-access', 'menu-bar', 'notifications']).catch(() => {}); connect() })
+      async () => {
+        let got = null
+        try {
+          if (st === 'denied') await desk.permissions.manage()
+          else got = (await desk.permissions.request(['full-access', 'menu-bar', 'notifications']))?.['full-access'] ?? null
+        } catch (e) {
+          note(`O pedido de acesso falhou: ${e.message}`, 'Tentar de novo', () => connect())
+          return
+        }
+        if (got !== null && got !== 'granted') { note(`O acesso aos arquivos ficou "${got}" depois do pedido.`, 'Abrir permissões', () => desk.permissions.manage().catch(() => {}).then(() => connect())); return }
+        connect()
+      })
     return
   }
   live = true; note(null)

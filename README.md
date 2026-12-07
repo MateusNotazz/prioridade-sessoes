@@ -75,3 +75,5 @@ O mod e o app conversam por arquivos em `~/.claude/prioridade-sessoes-app/`, que
 2. Abra o artefato e instale-o pelo menu do artefato. Ele pede acesso ao computador para ler esses arquivos e as conversas das sessões. Na Rede ao vivo ele mostra só os nomes das ferramentas, nunca o conteúdo.
 
 O painel do próprio mod (`/prioridade`) mostra o mesmo, sem o app.
+
+O acesso total ao computador pode ser recusado, e aí o app não funciona: ele precisa desse acesso para ler `~/.claude/prioridade-sessoes-app/`. O Claude recusa quando a sua organização não permite acesso total aos apps de artefato ou quando não consegue confirmar que o artefato só foi escrito por gente da organização. Nesse caso o botão "Conectar ao mod" mostra o estado das permissões em vez de pedir o acesso. Use o painel do mod (`/prioridade`), que funciona sem o app.
